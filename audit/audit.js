@@ -5,6 +5,13 @@
 (function () {
   'use strict';
   var STOCKAGE = 'https://ydojahvxzgprlzigumjn.supabase.co/storage/v1/object/public/rapports/';
+  // Suivi des ouvertures (29/11/2026) : une ligne dans la table ouvertures_rapport (espace/supabase/migrations/2026-11-29_ouvertures_rapport.sql),
+  // seulement après 5 secondes de rapport VISIBLE (visibilitychange : onglet caché = temps arrêté), une fois par chargement. Envoyé : l'identifiant
+  // du rapport et sa langue ; l'heure est posée par la base. Aucun cookie, aucun stockage local, aucune donnée personnelle (credentials omis, pas de
+  // référent). CLE_PUBLIQUE : clé publiable Supabase (insertion seule permise par la RLS) ; VIDE tant qu'elle n'est pas posée ici : aucun envoi.
+  var SUIVI = 'https://ydojahvxzgprlzigumjn.supabase.co/rest/v1/ouvertures_rapport';
+  var CLE_PUBLIQUE = '';
+  var SUIVI_MS = 5000;
   var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
   var TEXTES = {
     fr: {attente: 'Ouverture de votre audit…', titre: 'Votre audit, BoostImpact', absent: 'Cet audit n’est plus en ligne.',
@@ -37,6 +44,33 @@
     el('absent').hidden = false;
   }
 
+  function suivre(id, lg) {
+    if (!CLE_PUBLIQUE || !window.fetch) return;
+    var vu = 0, depuis = null, minuterie = null, envoye = false;
+    function envoyer() {
+      if (envoye) return;
+      envoye = true;
+      document.removeEventListener('visibilitychange', changer);
+      fetch(SUIVI, {method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true, cache: 'no-store',
+        headers: {'apikey': CLE_PUBLIQUE, 'Authorization': 'Bearer ' + CLE_PUBLIQUE, 'Content-Type': 'application/json', 'Prefer': 'return=minimal'},
+        body: JSON.stringify({rapport: id, langue: lg})}).catch(function () {});
+    }
+    function demarrer() {
+      if (envoye || depuis !== null) return;
+      depuis = Date.now();
+      minuterie = setTimeout(envoyer, Math.max(0, SUIVI_MS - vu));
+    }
+    function arreter() {
+      if (depuis === null) return;
+      vu += Date.now() - depuis;
+      depuis = null;
+      clearTimeout(minuterie);
+    }
+    function changer() { if (document.visibilityState === 'visible') demarrer(); else arreter(); }
+    document.addEventListener('visibilitychange', changer);
+    changer();
+  }
+
   function afficher(page) {
     // Langue du rapport (attribut lang de sa balise html : fr, en, nl-BE) : titre et langue de cette page.
     var m = /<html[^>]*\slang="([a-zA-Z-]+)"/.exec(page);
@@ -52,6 +86,7 @@
     el('attente').hidden = true;
     cadre.hidden = false;
     document.body.className = 'rapport-ouvert';
+    suivre(r, lg);
   }
 
   var r = new URLSearchParams(location.search).get('r') || '';

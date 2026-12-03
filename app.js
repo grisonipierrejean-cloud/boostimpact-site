@@ -20,6 +20,105 @@ function boostEnvoyer(form,donnees){
 function boostEchec(EN){return RENOM_NL?'Uw aanvraag is niet verstuurd. Probeer het zo meteen opnieuw, of mail ons op '+BOOST_CONTACT+'.'
   :EN?'Your request didn\u2019t go through. Try again in a moment, or email us at '+BOOST_CONTACT+'.'
   :"L'envoi n'a pas abouti. Réessayez dans un instant, ou écrivez-nous à "+BOOST_CONTACT+'.'}
+// ---- Scan instantané (27/11/2026) : le commerçant tape le nom de son commerce, 5 fiches Google au plus sont proposées (webhook n8n
+// renom-suggestions, n8n/build_suggestions.py, clé Google côté serveur seulement), il en choisit une, la confirme (« C'est bien vous ? »),
+// et l'audit part avec l'identifiant exact de la fiche (place_id). Liste déroulante au modèle « combobox » de l'ARIA (WAI-ARIA 1.2) :
+// flèches haut et bas, Entrée pour choisir, Échap pour fermer ; le focus reste dans le champ, l'option active est annoncée (aria-activedescendant).
+// Rien n'est gardé des réponses de Google (ni cache, ni stockage) : seul l'identifiant de la fiche confirmée part avec la demande.
+// Repli : sans JavaScript, sans réponse de n8n ou de Google, au-delà de 8 requêtes par visite, ou si rien n'est choisi, le formulaire marche
+// comme avant (texte libre, recherche par nom et ville). Attribution « Google Maps » sous la liste et dans la carte (règles Google Places).
+var BOOST_SUGGESTIONS='https://peejay.app.n8n.cloud/webhook/renom-suggestions';
+function boostJetonSession(){var c=window.crypto;if(c&&c.randomUUID)return c.randomUUID();
+  var b=new Uint8Array(16);if(c&&c.getRandomValues)c.getRandomValues(b);else for(var i=0;i<16;i++)b[i]=Math.floor(Math.random()*256);
+  b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;var h=[].map.call(b,function(x){return (x+256).toString(16).slice(1)}).join('');
+  return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)}
+function scanInstantane(form,basculer,sansFiche){
+  var nom=document.getElementById('g-nom');
+  if(!nom||!document.createElement||!window.fetch||!nom.parentNode)return null;
+  var lg=RENOM_NL?'nl':RENOM_EN?'en':'fr';
+  var X={fr:{aide:'Commencez à taper, puis choisissez votre commerce dans la liste.',liste:'Fiches Google proposées',
+    titre:"C'est bien vous ?",oui:"Oui, c'est mon commerce",non:'Non, chercher encore',choisie:'Votre fiche Google',changer:'Changer',
+    n:function(k){return k===1?'1 fiche proposée. Flèches pour parcourir, Entrée pour choisir.':k+' fiches proposées. Flèches pour parcourir, Entrée pour choisir.'},
+    confirme:'Fiche choisie.'},
+   en:{aide:'Start typing, then pick your business from the list.',liste:'Suggested Google profiles',
+    titre:'Is this you?',oui:"Yes, that's my business",non:'No, keep searching',choisie:'Your Google profile',changer:'Change',
+    n:function(k){return k===1?'1 profile found. Use the arrow keys to browse, Enter to pick.':k+' profiles found. Use the arrow keys to browse, Enter to pick.'},
+    confirme:'Profile selected.'},
+   nl:{aide:'Begin te typen en kies dan uw zaak in de lijst.',liste:'Voorgestelde Google-profielen',
+    titre:'Bent u dit?',oui:'Ja, dit is mijn zaak',non:'Nee, verder zoeken',choisie:'Uw Google-profiel',changer:'Wijzigen',
+    n:function(k){return k===1?'1 profiel gevonden. Pijltjestoetsen om te bladeren, Enter om te kiezen.':k+' profielen gevonden. Pijltjestoetsen om te bladeren, Enter om te kiezen.'},
+    confirme:'Profiel gekozen.'}}[lg];
+  var champ=nom.parentNode,el=function(t,c,txt){var e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e};
+  var attribution=function(){var p=el('p','g-attribution','Google Maps');p.setAttribute('translate','no');return p};
+  champ.classList.add('scan');
+  var aide=el('p','aide',X.aide);aide.id='aide-nom';champ.appendChild(aide);
+  var boite=el('div','scan-liste');boite.hidden=true;
+  var ul=el('ul');ul.id='g-nom-liste';ul.setAttribute('role','listbox');ul.setAttribute('aria-label',X.liste);
+  boite.appendChild(ul);boite.appendChild(attribution());
+  // Champ et liste dans un même bloc positionné : la liste s'ouvre juste sous le champ, par-dessus l'aide et les champs suivants.
+  var bloc=el('div','scan-champ');champ.insertBefore(bloc,nom);bloc.appendChild(nom);bloc.appendChild(boite);
+  var annonce=el('p','hp');annonce.setAttribute('aria-live','polite');champ.appendChild(annonce);
+  // Carte « C'est bien vous ? » (avant confirmation) puis « Votre fiche Google » (après) : nom et adresse de la suggestion, rien de plus.
+  var carte=el('div','scan-carte');carte.hidden=true;carte.setAttribute('role','group');
+  var cTitre=el('p','scan-titre');cTitre.id='scan-titre';carte.setAttribute('aria-labelledby','scan-titre');
+  var cNom=el('p','scan-nom'),cAdr=el('p','scan-adr'),actions=el('div','scan-actions');
+  var bOui=el('button','btn btn-encre',X.oui),bNon=el('button','scan-lien',X.non),bChanger=el('button','scan-lien',X.changer);
+  [bOui,bNon,bChanger].forEach(function(b){b.type='button'});
+  actions.appendChild(bOui);actions.appendChild(bNon);actions.appendChild(bChanger);
+  carte.appendChild(cTitre);carte.appendChild(cNom);carte.appendChild(cAdr);carte.appendChild(attribution());carte.appendChild(actions);
+  champ.parentNode.insertBefore(carte,champ.nextSibling);
+  nom.setAttribute('role','combobox');nom.setAttribute('aria-autocomplete','list');nom.setAttribute('aria-expanded','false');
+  nom.setAttribute('aria-controls','g-nom-liste');nom.setAttribute('aria-describedby','aide-nom');nom.setAttribute('autocomplete','off');
+  nom.setAttribute('autocapitalize','words');nom.setAttribute('spellcheck','false');
+  var S={choisi:null,session:'',effacer:effacer},items=[],actif=-1,attente=null,minuterie=0,seq=0,requetes=0,derniere='',arret=false,MAX=8;
+  function ouvert(){return !boite.hidden}
+  function fermer(){boite.hidden=true;nom.setAttribute('aria-expanded','false');nom.removeAttribute('aria-activedescendant');actif=-1}
+  function activer(i){var li=ul.children;for(var k=0;k<li.length;k++)li[k].setAttribute('aria-selected',k===i?'true':'false');actif=i;
+    if(i<0){nom.removeAttribute('aria-activedescendant');return}nom.setAttribute('aria-activedescendant',li[i].id);if(li[i].scrollIntoView)li[i].scrollIntoView({block:'nearest'})}
+  function afficher(liste){items=liste;ul.textContent='';actif=-1;
+    if(!liste.length||S.choisi||attente||sansFiche()){fermer();return}
+    liste.forEach(function(x,i){var li=el('li');li.id='g-nom-opt-'+i;li.setAttribute('role','option');li.setAttribute('aria-selected','false');
+      li.appendChild(el('span','scan-nom',x.nom));if(x.adresse)li.appendChild(el('span','scan-adr',x.adresse));
+      // pointerdown : le champ garde le focus (pas de fermeture par blur avant le choix) ; le choix se fait au clic (souris, doigt).
+      li.addEventListener('mousedown',function(e){e.preventDefault()});li.addEventListener('click',function(){choisir(i)});ul.appendChild(li)});
+    boite.hidden=false;nom.setAttribute('aria-expanded','true');annonce.textContent=X.n(liste.length);visible()}
+  // Téléphone : clavier ouvert, la liste peut tomber sous le clavier ; on remonte la page pour que le champ soit en haut de la zone visible.
+  function visible(){var vv=window.visualViewport,h=vv?vv.height:window.innerHeight,r=boite.getBoundingClientRect?boite.getBoundingClientRect():null;
+    if(r&&r.bottom>h&&window.scrollBy){var haut=nom.getBoundingClientRect().top-12;window.scrollBy(0,Math.min(r.bottom-h+8,Math.max(haut,0)))}}
+  function chercher(){var q=nom.value.replace(/\s+/g,' ').trim();
+    if(arret||S.choisi||attente||sansFiche()||q.length<3){if(q.length<3)afficher([]);return}
+    if(q===derniere){if(items.length&&document.activeElement===nom)afficher(items);return}
+    if(requetes>=MAX)return;
+    requetes++;derniere=q;if(!S.session)S.session=boostJetonSession();
+    var n=++seq,ville=form.ville?form.ville.value.replace(/\s+/g,' ').trim().slice(0,80):'';
+    var url=BOOST_SUGGESTIONS+'?q='+encodeURIComponent(q.slice(0,100))+'&ville='+encodeURIComponent(ville)+'&langue='+lg+'&session='+S.session;
+    var ctl=window.AbortController?new AbortController():null,t=setTimeout(function(){if(ctl)ctl.abort()},3500);
+    fetch(url,{method:'GET',credentials:'omit',cache:'no-store',signal:ctl?ctl.signal:undefined})
+    .then(function(r){if(r.status===429)arret=true;return r.json()})
+    .then(function(j){clearTimeout(t);if(n!==seq)return;
+      var l=(j&&j.ok===true&&Array.isArray(j.suggestions))?j.suggestions.filter(function(x){return x&&typeof x.place_id==='string'&&/^[A-Za-z0-9_-]{10,300}$/.test(x.place_id)&&typeof x.nom==='string'&&x.nom}).slice(0,5):[];
+      if(document.activeElement===nom)afficher(l);else items=l})
+    .catch(function(){clearTimeout(t)})}
+  function choisir(i){var x=items[i];if(!x)return;attente=x;nom.value=x.nom;fermer();montrer(false)}
+  function montrer(confirme){var x=confirme?S.choisi:attente;cTitre.textContent=confirme?X.choisie:X.titre;cNom.textContent=x.nom;cAdr.textContent=x.adresse||'';
+    cAdr.hidden=!x.adresse;bOui.hidden=confirme;bNon.hidden=confirme;bChanger.hidden=!confirme;carte.classList.toggle('scan-confirmee',confirme);carte.hidden=false;aide.hidden=true;
+    if(!confirme)bOui.focus()}
+  // sansBascule : appel venu de basculer() lui-même (case « pas encore de fiche ») ; sinon basculer() remet le champ du lien à jour.
+  function effacer(sansBascule){attente=null;if(S.choisi){S.choisi=null;S.session='';derniere=''}carte.hidden=true;aide.hidden=false;fermer();if(!sansBascule)basculer()}
+  bOui.addEventListener('click',function(){S.choisi=attente;attente=null;montrer(true);annonce.textContent=X.confirme;basculer();
+    var v=form.ville;if(v&&v.focus&&!v.value.trim())v.focus();else bChanger.focus()});
+  bNon.addEventListener('click',function(){attente=null;carte.hidden=true;aide.hidden=false;nom.focus();if(nom.select)nom.select();afficher(items)});
+  bChanger.addEventListener('click',function(){effacer();nom.focus();if(nom.select)nom.select()});
+  nom.addEventListener('input',function(){if(S.choisi||attente)effacer();clearTimeout(minuterie);minuterie=setTimeout(chercher,350)});
+  nom.addEventListener('focus',function(){if(items.length&&!S.choisi&&!attente&&nom.value.trim()===derniere)afficher(items)});
+  nom.addEventListener('blur',function(){setTimeout(function(){if(document.activeElement!==nom)fermer()},120)});
+  nom.addEventListener('keydown',function(e){var k=e.key;
+    if(k==='ArrowDown'||k==='ArrowUp'){if(!items.length)return;e.preventDefault();if(!ouvert()){afficher(items);if(!ouvert())return}
+      var nb=items.length;activer(k==='ArrowDown'?(actif+1)%nb:(actif<=0?nb-1:actif-1))}
+    else if(k==='Enter'){if(ouvert()&&actif>=0){e.preventDefault();choisir(actif)}}
+    else if(k==='Escape'||k==='Esc'){if(ouvert()){e.preventDefault();fermer()}}});
+  document.addEventListener('click',function(e){if(ouvert()&&!champ.contains(e.target)&&!carte.contains(e.target))fermer()});
+  return S}
 (function(){
 var EN=RENOM_EN;
 // Page de vente : formulaire d'audit (16/10/2026 : nom du commerce, ville, email ; plus de choix du métier ; 18/10/2026 : lien de la fiche Google obligatoire).
@@ -58,9 +157,12 @@ function lienGoogle(v){var t=String(v||'').replace(/\s+/g,' ').trim(),m=t.match(
 var err=$('#err'),btn=$('#envoi');
 // Pas encore de fiche Google (27/10/2026) : la case remplace le lien de la fiche par le métier ; n8n n'audite rien et répond par l'email
 // « nous créons votre fiche » (n8n/build_audit.py). Case décochée : envoi identique à celui d'avant (ni sans_fiche, ni metier).
-var sans=form.sans_fiche,champMaps=$('#champ-maps'),champMetier=$('#champ-metier');
+var sans=form.sans_fiche,champMaps=$('#champ-maps'),champMetier=$('#champ-metier'),champMotCle=$('#champ-mot-cle');
 function sansFiche(){return !!(sans&&sans.checked)}
-function basculer(){var s=sansFiche();if(champMaps)champMaps.hidden=s;if(champMetier)champMetier.hidden=!s;if(!btn.disabled)btn.textContent=s?T.boutonSans:T.bouton}
+// Scan instantané (27/11/2026) : fiche choisie et confirmée -> le lien de la fiche n'est plus demandé (champ masqué, non envoyé).
+var SCAN=null;
+function basculer(){var s=sansFiche();if(SCAN&&s)SCAN.effacer(true);if(champMaps)champMaps.hidden=s||!!(SCAN&&SCAN.choisi);if(champMetier)champMetier.hidden=!s;if(champMotCle)champMotCle.hidden=s;if(!btn.disabled)btn.textContent=s?T.boutonSans:T.bouton}
+SCAN=scanInstantane(form,basculer,sansFiche);
 if(sans){sans.addEventListener('change',basculer);basculer()}
 function erreur(m,champ){err.textContent=m;err.hidden=false;if(champ)champ.focus()}
 // Le message d'erreur disparaît dès que le visiteur corrige : il ne reste pas affiché à tort.
@@ -72,13 +174,19 @@ form.addEventListener('submit',function(e){e.preventDefault();err.hidden=true;
   if(!form.ville.value.trim())return erreur(T.ville,form.ville);
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.value.trim()))return erreur(T.email,form.email);
   var t=form.telephone?form.telephone.value.replace(/\s+/g,' ').trim():'';if(t&&!TEL.test(t))return erreur(T.tel,form.telephone);
-  var s=sansFiche(),brut=form.lien_maps.value.trim(),m=lienGoogle(brut);
+  var s=sansFiche(),choix=!s&&SCAN&&SCAN.choisi,brut=choix?'':form.lien_maps.value.trim(),m=lienGoogle(brut);
   if(s){if(!form.metier.value)return erreur(T.metier,form.metier)}
   // 30/10/2026 : lien facultatif. Vide : envoyé vide, le moteur cherche la fiche par nom et ville (moteur/audit/audit_places.py, trouver_fiche) ;
   // fiche introuvable ou ambiguë : email « fiche à confirmer » (n8n). Donné mais pas Google : message clair, rien n'est envoyé.
   else if(brut&&!GOOGLE.test(m))return erreur(T.maps,form.lien_maps)
   if(!form.consentement.checked)return erreur(T.ok,form.consentement);
   var d=boostDonnees(form);if(s)delete d.lien_maps;else{d.lien_maps=m;delete d.metier}
+  // Recherche choisie (30/11/2026, lot audit-izy, champ facultatif mot_cle) : espaces resserrées, 60 caractères au plus ; vide ou sans fiche : non
+  // envoyée. Le moteur la nettoie encore (moteur/audit/kit_audit.py, mot_cle_de : adresses web refusées). n8n la nettoie de même et la met dans le job (n8n/build_audit.py, à mettre à jour en ligne).
+  var mc=typeof d.mot_cle==='string'?d.mot_cle.replace(/\s+/g,' ').trim().slice(0,60):'';if(s||!mc)delete d.mot_cle;else d.mot_cle=mc;
+  // Scan instantané : identifiant de la fiche confirmée et jeton de session des suggestions (n8n/build_audit.py, « Contrôler la demande »).
+  // Rien choisi : envoi identique à celui d'avant (ni place_id, ni session) ; le moteur cherche par le lien, puis par le nom et la ville.
+  if(choix){d.place_id=choix.place_id;d.session=SCAN.session}
   // Langue de la demande (23/11/2026, bug du 22/11 : demande française, email anglais) : celle de la PAGE (<html lang> : fr, en, nl-BE -> fr, en, nl),
   // pas seulement le champ caché, qu'un cache ou une restauration du navigateur peut laisser périmé. Page sans langue connue : champ caché s'il est
   // valide, sinon champ vide -> n8n prend l'en-tête de langue envoyé par le navigateur, puis le français (n8n/build_audit.py, « Contrôler la demande »).

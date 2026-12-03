@@ -491,18 +491,68 @@
   async function prospects() {
     const l = await D.adminProspects(), C = k => t("con.col." + k);
     vue.innerHTML = `${entete(t("con.entree.prospects"), t("con.prospects.chapo"))}
+      <p class="note"><a href="#/emails" id="voir-emails">${t("con.em.voir")}</a></p>
       <p class="msg" id="msg" role="status"></p>${l.length ? `<section class="carte tableau"><table class="tab"><thead><tr><th>${C("prospect")}</th><th>${C("audit")}</th><th>${C("suivi")}</th><th>${C("actions")}</th></tr></thead><tbody>${l.map(p => { const [et, det] = etatProspect(p);
         const fini = p.desinscrit_le || p.rdv_le, tournee = p.origine === "tournee";
         const qui = tournee ? `${t("con.p.tournee")}, ${e([p.code_postal, p.ville].filter(Boolean).join(" "))}, SIRET ${e(p.siret || "")}` : e(p.email);
         const actions = tournee ? (p.resultat === "pas_interesse" || p.resultat === "pilote" ? "" : ["rappeler", "rdv", "pilote"].filter(r => r !== p.resultat)
             .map(r => `<button type="button" class="bouton second petit" data-r="${r}">${t("con.r." + r)}</button>`).join("") + `<button type="button" class="lien" data-r="pas_interesse">${t("con.r.pas_interesse")}</button>`)
           : null;
-        return `<tr data-id="${e(p.id)}"><td data-l="${C("prospect")}"><p class="fort">${e(p.commerce || t("con.non.nomme"))}</p><p class="note casse">${qui}</p>${p.note_pj ? `<p class="note">${e(p.note_pj)}</p>` : ""}</td><td data-l="${C("audit")}">${p.audit_le ? jourCourt(p.audit_le) : ""}</td>
+        return `<tr data-id="${e(p.id)}"><td data-l="${C("prospect")}"><p class="fort">${tournee ? e(p.commerce || t("con.non.nomme")) : `<a href="#/prospect/${encodeURIComponent(p.id)}" data-fiche-prospect>${e(p.commerce || t("con.non.nomme"))}</a>`}</p><p class="note casse">${qui}</p>${p.note_pj ? `<p class="note">${e(p.note_pj)}</p>` : ""}</td><td data-l="${C("audit")}">${p.audit_le ? jourCourt(p.audit_le) : ""}</td>
           <td data-l="${C("suivi")}"><p class="fort">${et}</p><p class="note">${det}</p></td>
           <td data-l="${C("actions")}"><div class="pile serre"><a class="bouton second petit" href="#/nouveau/${encodeURIComponent(p.id)}" data-creer-client>${t("con.p.creer.client")}</a>${actions !== null ? actions : fini ? "" : `${!p.rapport_envoye_le ? `<button type="button" class="bouton second petit" data-p="rapport_envoye">${t("con.rapport.envoye")}</button>` : ""}<button type="button" class="bouton second petit" data-p="rdv">${t("con.rdv")}</button>${!p.repondu_le ? `<button type="button" class="bouton second petit" data-p="reponse">${t("con.a.repondu")}</button>` : ""}<button type="button" class="lien" data-p="arreter">${t("con.arreter")}</button>`}</div></td></tr>`; }).join("")}</tbody></table></section>`
       : `<section class="carte"><p class="texte2">${t("con.aucun.prospect")}</p></section>`}`;
     vue.querySelectorAll("[data-p]").forEach(b => b.onclick = async () => { try { await D.adminProspect(b.closest("tr").dataset.id, b.dataset.p); await prospects(); msg(t("enregistre")); } catch (er) { msg(ph(er.message)); } });
     vue.querySelectorAll("[data-r]").forEach(b => b.onclick = async () => { try { await D.adminResultatProspect(b.closest("tr").dataset.id, b.dataset.r); await prospects(); msg(t("enregistre")); } catch (er) { msg(ph(er.message)); } });
+  }
+
+  // ---------------- Emails envoyés (28/11/2026, constat : un restaurant de Koh Samui dit ne pas avoir reçu son audit, rapport noté envoyé, aucune
+  // trace dans la console). Journal emails_envoyes (bloc SQL « Suivi des emails envoyés ») lu par emails_envoyes_console : date, type, destinataire
+  // masqué (domaine seul), statut accepté par le serveur / réponse reçue / rebond / refusé à l'envoi. Fiche prospect : ses emails et « Renvoyer
+  // l'audit » (admin_renvoyer_audit : la base range la demande, n8n relance le travail d'audit ; rien n'est envoyé depuis le navigateur).
+  const STATUTS_EMAIL = ["accepte", "reponse", "rebond", "echec"];
+  const typeEmail = k => { const x = t("con.em.type." + k); return x === "con.em.type." + k ? k : x; };
+  const statutEmail = s => `<span class="etat-dos${s === "reponse" ? " etat-dos-fait" : s === "rebond" || s === "echec" ? " etat-dos-refus" : ""}" data-statut-email="${e(s)}">${t("con.em.st." + s)}</span>`;
+  const CE = k => t("con.em.col." + k);
+  const ligneEmail = (x, pour) => `<tr data-email="${e(x.id)}"><td data-l="${t("con.col.date")}">${dh(x.envoye_le)}</td><td data-l="${CE("type")}">${e(typeEmail(x.type))}</td>${pour ? `<td data-l="${CE("pour")}">${
+      x.prospect_id ? `<a href="#/prospect/${encodeURIComponent(x.prospect_id)}">${e(x.prospect_commerce || t("con.non.nomme"))}</a>${x.prospect_ville ? `<p class="note">${e(x.prospect_ville)}</p>` : ""}`
+      : x.commerce_id ? `<a href="#/client/${encodeURIComponent(x.commerce_id)}">${e(x.commerce_nom || t("con.non.nomme"))}</a>` : ""}</td>` : ""}
+    <td data-l="${CE("destinataire")}"><span class="casse" translate="no">${e(x.destinataire)}</span></td><td data-l="${CE("statut")}">${statutEmail(x.statut)}${x.raison ? `<p class="note casse">${e(x.raison)}</p>` : ""}</td></tr>`;
+  const tableEmails = (l, pour) => `<table class="tab"><thead><tr><th>${t("con.col.date")}</th><th>${CE("type")}</th>${pour ? `<th>${CE("pour")}</th>` : ""}<th>${CE("destinataire")}</th><th>${CE("statut")}</th></tr></thead><tbody>${l.map(x => ligneEmail(x, pour)).join("")}</tbody></table>`;
+  const sansJournal = () => `${entete(t("con.em.titre"))}<section class="carte"><p class="texte2">${t("con.em.indisponible")}</p></section>`;
+  let filtreEmails = { type: "", statut: "", jours: 90 };
+  async function emails() {
+    const r = await D.adminEmailsEnvoyes({ type: filtreEmails.type || null, statut: filtreEmails.statut || null, jours: filtreEmails.jours });
+    if (!r) { vue.innerHTML = sansJournal(); return; }
+    const tt = r.totaux || {}, types = (r.types || []).slice().sort((a, b) => typeEmail(a).localeCompare(typeEmail(b)));
+    const sel = (a, b) => String(a) === String(b) ? " selected" : "";
+    vue.innerHTML = `${entete(t("con.em.titre"), t("con.em.chapo.court"))}<p class="retour-liste"><a href="#/prospects">${t("con.em.retour")}</a></p>
+      <section class="carte formulaire" id="filtres-emails"><div class="champs trois">
+        <div class="f"><label for="em-type">${t("con.em.f.type")}</label><select id="em-type"><option value="">${t("con.em.f.tous")}</option>${types.map(k => `<option value="${e(k)}"${sel(k, filtreEmails.type)}>${e(typeEmail(k))}</option>`).join("")}</select></div>
+        <div class="f"><label for="em-statut">${t("con.em.f.statut")}</label><select id="em-statut"><option value="">${t("con.em.f.tous")}</option>${STATUTS_EMAIL.map(k => `<option value="${k}"${sel(k, filtreEmails.statut)}>${t("con.em.st." + k)}</option>`).join("")}</select></div>
+        <div class="f"><label for="em-jours">${t("con.em.f.periode")}</label><select id="em-jours">${[7, 30, 90, 400].map(n => `<option value="${n}"${sel(n, filtreEmails.jours)}>${t("con.em.f.jours", { n })}</option>`).join("")}</select></div>
+      </div><p class="note" id="totaux-emails">${t("con.em.totaux", { a: tt.accepte || 0, r: tt.reponse || 0, b: tt.rebond || 0, x: tt.echec || 0 })}</p></section>
+      <section class="carte tableau" id="liste-emails">${(r.emails || []).length ? tableEmails(r.emails, true) : `<p class="texte2">${t("con.em.aucun")}</p>`}</section><p class="note" id="explication-emails">${t("con.em.chapo")}</p>`;
+    [["em-type", "type"], ["em-statut", "statut"], ["em-jours", "jours"]].forEach(([id, k]) => { $(id).onchange = ev => { filtreEmails[k] = k === "jours" ? Number(ev.target.value) : ev.target.value; emails(); }; });
+  }
+  async function prospect(id) {
+    const [l, r] = await Promise.all([D.adminProspects(), D.adminEmailsEnvoyes({ prospect: id })]), p = (l || []).find(x => x.id === id);
+    if (!p) { vue.innerHTML = `${entete(t("con.em.fiche.titre"))}<p class="retour-liste"><a href="#/prospects">${t("con.em.retour")}</a></p><section class="carte"><p class="texte2">${t("con.em.prospect.introuvable")}</p></section>`; return; }
+    const [et, det] = etatProspect(p), renvoyable = p.origine !== "tournee" && !!p.email && !p.desinscrit_le;
+    const renvois = r && (r.renvois || []).length ? `<p class="note" id="renvois">${t("con.em.renvois", { l: I.liste(r.renvois.map(x => dh(x.demande_le))) })}</p>` : "";
+    vue.innerHTML = `${entete(e(p.commerce || t("con.non.nomme")), e([p.ville, t("con.em.fiche.titre")].filter(Boolean).join(" · ")))}<p class="retour-liste"><a href="#/prospects">${t("con.em.retour")}</a></p>
+      <section class="carte" id="fiche-prospect"><p class="note casse" translate="no">${e(p.email || "")}</p>
+        <p class="fort">${et}</p><p class="note">${det}</p>
+        <p class="note">${p.audit_le ? t("con.em.fiche.audit", { d: dh(p.audit_le) }) : ""}${p.audit_le ? " · " : ""}${p.rapport_envoye_le ? t("con.em.fiche.rapport", { d: dh(p.rapport_envoye_le) }) : t("con.em.fiche.rapport.non")}</p>
+        ${renvoyable ? `<div class="actions"><button type="button" class="bouton" id="renvoyer-audit">${t("con.em.renvoyer")}</button></div><p class="aide">${t("con.em.renvoyer.aide")}</p>`
+          : p.desinscrit_le ? `<p class="note fort">${t("con.em.desinscrit")}</p>` : ""}
+        ${renvois}<p class="msg" id="msg" role="status"></p></section>
+      <section class="carte tableau" id="emails-prospect"><h2>${t("con.em.titre")}</h2>${!r ? `<p class="texte2">${t("con.em.indisponible")}</p>`
+        : (r.emails || []).length ? tableEmails(r.emails, false) : `<p class="texte2">${t("con.em.aucun.prospect")}</p>`}</section><p class="note" id="explication-emails">${t("con.em.chapo")}</p>`;
+    const b = $("renvoyer-audit");
+    if (b) b.onclick = async () => { b.disabled = true;
+      try { const x = await D.adminRenvoyerAudit(p.id); await prospect(id); msg(t("con.em.renvoi.ok") + (x && x.fiche_connue ? " (" + t("con.em.renvoi.fiche") + ")" : "")); }
+      catch (er) { b.disabled = false; msg(ph(er.message)); } };
   }
 
   // ================= Cartes de la file « À faire » (25/10/2026). Chaque carte garde l'action directe qu'elle avait dans son ancien onglet
@@ -1898,10 +1948,10 @@
   }
 
   // Routes. Anciennes adresses (emails d'alerte, workflows n8n, favoris) : chacune ouvre le même contenu à sa nouvelle place, sans étape d'historique.
-  const ROUTES = { cockpit, afaire, clients, client, nouveau, journal, prospects, style, photos: photosClient, depot: depotClient, guide };
+  const ROUTES = { cockpit, afaire, clients, client, nouveau, journal, prospects, prospect, emails, style, photos: photosClient, depot: depotClient, guide };
   const ANCIENNES = { commerces: "clients", alertes: "afaire/alertes", apublier: "afaire/apublier", garanties: "afaire/garanties", videos: "afaire/videos", invitations: "nouveau", creer: "nouveau" };
   // Onglet allumé pour chaque écran.
-  const ONGLET = { cockpit: "cockpit", afaire: "afaire", clients: "clients", client: "clients", nouveau: "clients", journal: "journal", style: "clients", photos: "clients", depot: "clients", prospects: "prospects", guide: "guide" };
+  const ONGLET = { cockpit: "cockpit", afaire: "afaire", clients: "clients", client: "clients", nouveau: "clients", journal: "journal", style: "clients", photos: "clients", depot: "clients", prospects: "prospects", prospect: "prospects", emails: "prospects", guide: "guide" };
   let derniere = null;
   async function rendre() {
     const s = await D.session(); if (!s) return connexion();

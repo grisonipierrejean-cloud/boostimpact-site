@@ -211,6 +211,12 @@ h2 .etat{font-size:inherit;font-weight:var(--graisse-forte)}
 .etat-dos-fait::before{content:"\2713\00a0" / ""}
 .etat-dos-vous{color:var(--encre);border-color:var(--encre);background:var(--releve)}
 .etat-dos-robot{border-style:dashed}
+/* Emails envoyés (28/11/2026, console) : rebond et refus à l'envoi en rouge de la santé « Rouge », sans fond ni trait de couleur ; filtres sur une
+   colonne au téléphone (390 px), trois colonnes dès qu'il y a la place. */
+.etat-dos-refus{color:var(--danger);border-color:var(--danger)}
+.etat-dos[data-statut-email]{max-width:100%;white-space:normal;justify-self:start}
+.champs.trois{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
+#voir-emails{display:inline-flex;align-items:center;min-height:44px}
 /* Visibilité IA (15/11/2026, geo.js) : étapes en liste à cocher, questions, synthèse des mesures, plateformes. Mêmes filets et couleurs que le dossier de démarrage. */
 .geo-etapes{list-style:none;margin:8px 0 16px;padding:0}
 .geo-etapes>li{padding:10px 0;border-bottom:1px solid var(--filet)}

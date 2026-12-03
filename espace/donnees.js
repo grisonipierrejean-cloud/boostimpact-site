@@ -866,7 +866,11 @@
     // Publication Google par l'API Business Profile (24/11/2026, bloc SQL du même nom) : abandon après 3 essais ou erreur définitive ; envoi coupé, à vérifier.
     PUBLICATION_GOOGLE_ECHEC: "Post Google non publié : à publier à la main", PUBLICATION_GOOGLE_INCERTAINE: "Post Google peut-être publié : vérifier la fiche",
     // Lot 9d (16/11/2026, relances_whatsapp_photos de schema.sql, CGV version 2 art. 3) : Premium sans photo ni vidéo depuis 7 puis 14 jours ; l'équipe écrit.
-    RELANCE_WHATSAPP_PHOTOS: "Premium sans photo ni vidéo : relance WhatsApp à envoyer" };
+    RELANCE_WHATSAPP_PHOTOS: "Premium sans photo ni vidéo : relance WhatsApp à envoyer",
+    // Audits en attente (27/11/2026, service_du_jour, bloc SQL « Audits en attente : PJ prévenu chaque jour ») : prospect sans rapport parti.
+    AUDIT_EN_ATTENTE: "Audit gratuit en attente : aucun rapport parti au prospect",
+    // Suivi des emails envoyés (28/11/2026, noter_rebond_email, bloc SQL « Suivi des emails envoyés ») : avis de non-remise lu dans la boîte d'envoi.
+    AUDIT_REBOND: "Audit non remis : le serveur du prospect a refusé l'email", EMAIL_REBOND: "Email non remis : le serveur du destinataire l'a refusé" };
   // Numéro lisible pour l'équipe : +33 6 12 34 56 78 (France) ; un autre pays reste tel quel.
   // Titre d'une alerte (28/10/2026) : les tâches de la fiche Google portent le nom du commerce (« Identifier la fiche Google de <commerce> »,
   // « Accompagner la création de la fiche Google de <commerce> »).
@@ -903,6 +907,20 @@
     if (a.type === "ALERTE_AVIS_SANS_WHATSAPP") return `Avis de ${d.note || "?"} étoile(s) arrivé alors que le commerce n'a pas de numéro WhatsApp : l'alerte garantie n'a pas pu partir. Obtenir le numéro (fiche du client, Comptes), puis prévenir le commerçant.`;
     if (a.type === "BING_A_IMPORTER") return `${d.commerce || "Ce commerce"} : importer la fiche Google dans Bing Places (bing.com/forbusiness, avec l'accès gestionnaire Google). État : ${({ a_faire: "à faire", depose: "déposé", publie: "publié", bloque: "bloqué" })[d.etat] || "à faire"}${d.note ? " (" + d.note + ")" : ""}. Le noter dans la fiche du client, bloc Visibilité IA ; le dépôt est exigé avant le rapport de livraison.`;
     const dateGeo = x => x ? new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", dateStyle: "full", timeStyle: "short" }).format(new Date(x)) : "date inconnue";
+    // Audit en attente (27/11/2026) : aucune adresse email dans l'alerte (règle des alertes) ; le job à coller dans GitHub Actions est dans l'email
+    // d'alerte du jour (moteur/courriels/service.js, alerteAuditAttenteEmail), les identifiants des fiches proposées dans prospects.audit_candidats.
+    // Rebond (28/11/2026) : aucune adresse email dans l'alerte (domaine et adresse masquée seulement) ; la ligne est dans « Emails envoyés ».
+    if (a.type === "AUDIT_REBOND" || a.type === "EMAIL_REBOND") {
+      const TYPES_EMAIL = { audit: "l'audit gratuit", audit_prospection: "l'audit (prospection)", fiche_a_confirmer: "l'email « fiche à confirmer »", sans_fiche: "l'email « création de la fiche »",
+        relance_prospect: "la relance du prospect", demande_avis: "la demande d'avis", relance_avis: "la relance de demande d'avis", bienvenue: "l'email de bienvenue", bilan: "le bilan du mois",
+        facture: "la facture", notification_validation: "l'email « à valider »", mise_en_route: "l'email de mise en route", relance_validation: "la relance « à valider »",
+        relance_photos: "la relance photos", offre_superieure: "l'email d'offre", alerte_commentaire: "l'alerte de commentaire" };
+      const quoi = TYPES_EMAIL[d.type_email] || (d.ligne_trouvee ? "un email" : "un email absent du journal (écrit à la main depuis la boîte ?)");
+      return `${d.commerce ? d.commerce + (d.ville ? ", " + d.ville : "") + " : " : ""}${quoi}${d.envoye_le ? " du " + dateGeo(d.envoye_le) : ""} n'a pas été remis à ${d.destinataire || "une adresse inconnue"}${d.raison ? " (" + d.raison + ")" : ""}${d.code ? ", code " + d.code : ""}. `
+        + (/^5\.1\./.test(d.code || "") ? "Adresse inexistante : demander la bonne adresse (téléphone, WhatsApp), puis la corriger avant de renvoyer." : /^5\.2\.2/.test(d.code || "") ? "Boîte pleine : réessayer plus tard, ou joindre le commerce par téléphone." : /^5\.7\./.test(d.code || "") ? "Refusé comme indésirable ou bloqué par le destinataire : le joindre par téléphone et lui demander d'autoriser info@boostimpact.agency." : "Vérifier l'adresse, puis joindre le destinataire par un autre canal.")
+        + (a.type === "AUDIT_REBOND" && d.prospect ? " Fiche du prospect : Prospects, puis son nom (« Renvoyer l'audit » une fois l'adresse corrigée)." : "");
+    }
+    if (a.type === "AUDIT_EN_ATTENTE") return `${d.commerce || "Prospect"}${d.ville ? ", " + d.ville : ""} : ${({ ambigu: "fiche ambiguë" + (d.nb_candidats ? " (" + d.nb_candidats + " fiches proposées, identifiants de lieu dans prospects.audit_candidats)" : ""), introuvable: "fiche introuvable (demander au prospect le lien de sa fiche Google)", relance: "audit relancé par sa réponse, résultat pas revenu (voir GitHub Actions, « Rendu RENOM »)" })[d.statut] || d.statut || "statut inconnu"}, depuis le ${dateGeo(d.depuis)}. Le job prêt à coller dans GitHub Actions est dans l'email d'alerte du jour. Relancer l'audit ou écrire au prospect, puis « Traité ».`;
     const garantieGeo = g => g === "remboursement" ? "rembourser l'option (490 € HT)" : g === "mois_offert" ? "offrir un mois d'abonnement" : "voir la garantie";
     if (a.type === "VISIBILITE_IA_OBJECTIF_MANQUE") return `${d.commerce || "Ce commerce"} : objectif interne de 72 h ouvrées dépassé (${dateGeo(d.echeance)}). Échéance garantie : ${dateGeo(d.echeance_garantie)}. Étape à faire : ${d.etape_vous || "voir le dossier"}.`;
     if (a.type === "VISIBILITE_IA_ECHEANCE_PROCHE" || a.type === "VISIBILITE_IA_EN_RETARD")
@@ -1477,6 +1495,14 @@
       seDesinscrire: jeton => publicSupabase.seDesinscrire(jeton),
       async adminSante() { return ok(await sb.rpc("admin_sante_clients", {})); },
       async adminProspects() { return ok(await sb.from("prospects").select("*").order("audit_le", { ascending: false }).limit(200)); },
+      // Emails envoyés (28/11/2026) : emails_envoyes_console (destinataire masqué) et renvoi de l'audit (admin_renvoyer_audit : une demande rangée,
+      // relancée par n8n « RENOM, prospects » ; rien n'est envoyé depuis le navigateur). Base sans le bloc « Suivi des emails envoyés » : null.
+      async adminEmailsEnvoyes(f = {}) {
+        const r = await sb.rpc("emails_envoyes_console", { p_prospect: f.prospect || null, p_commerce: f.commerce || null, p_type: f.type || null, p_statut: f.statut || null, p_jours: f.jours || 90, p_limite: 200 });
+        if (r.error && /emails_envoyes_console|PGRST202|42883/.test(r.error.message + " " + (r.error.code || ""))) return null;
+        return ok(r);
+      },
+      async adminRenvoyerAudit(id) { return ok(await sb.rpc("admin_renvoyer_audit", { p_prospect: id })); },
       async adminProspect(id, action) { ok(await sb.rpc("admin_prospect", { p_id: id, p_action: action })); },
       async adminResultatProspect(id, resultat, note) { return ok(await sb.rpc("admin_resultat_prospect", { p_id: id, p_resultat: resultat, p_note: note == null ? null : String(note) })); },
       prospectParJeton: jeton => publicSupabase.prospectParJeton(jeton),
